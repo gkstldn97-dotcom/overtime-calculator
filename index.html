@@ -1037,7 +1037,7 @@ var OT = (function () {
     return round2(t);
   }
 
-  function summarySheet(ss, months, employee, periodLabel) {
+  function summarySheet(ss, months, employee, periodLabel, company) {
     var out = [];
     out.push('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
     out.push('<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">');
@@ -1129,7 +1129,7 @@ var OT = (function () {
     if (months.length === 1) periodLabel = months[0].label;
     else periodLabel = months[0].label + ' – ' + months[months.length - 1].label;
 
-    var sheetDefs = [{ name: 'Summary', xml: summarySheet(ss, months, employee, periodLabel) }];
+    var sheetDefs = [{ name: 'Summary', xml: summarySheet(ss, months, employee, periodLabel, company) }];
     for (var s2 = 0; s2 < keys.length; s2++) {
       sheetDefs.push({ name: months[s2].name, xml: monthSheet(ss, keys[s2], groups[keys[s2]], employee) });
     }
