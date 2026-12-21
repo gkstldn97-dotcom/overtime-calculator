@@ -952,7 +952,7 @@ var OT = (function () {
     return s;
   }
 
-  function monthSheet(ss, monthKey, recs, employee) {
+  function monthSheet(ss, monthKey, recs, employee, active, periodLabel) {
     var parts = monthKey.split('-');
     var y = parseInt(parts[0], 10), mo = parseInt(parts[1], 10);
     var out = [];
@@ -961,7 +961,8 @@ var OT = (function () {
     out.push('<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>');
     var lastRow = 7 + recs.length - 1;
     out.push('<dimension ref="A1:J' + Math.max(lastRow + 6, 24) + '"/>');
-    out.push('<sheetViews><sheetView tabSelected="1" workbookViewId="0"/></sheetViews>');
+    /* 선택된 시트 한 개에만 tabSelected="1" (OOXML 규칙) */
+    out.push('<sheetViews><sheetView' + (active ? ' tabSelected="1"' : '') + ' workbookViewId="0"/></sheetViews>');
     out.push('<sheetFormatPr defaultColWidth="10.75" defaultRowHeight="18"/>');
     out.push('<cols>'
       + '<col min="1" max="1" width="1.75" customWidth="1"/>'
@@ -979,8 +980,9 @@ var OT = (function () {
 
     /* 1행: 제목 */
     out.push('<row r="1" ht="21" customHeight="1">' + cellStr(ss, 'B1', S.title, 'Request for Overtime Pay') + '</row>');
-    /* 3행: 월 (노란 셀) */
-    out.push('<row r="3" ht="18" customHeight="1">' + cellNum('B3', S.month, dateSerial(y, mo, 1)) + '</row>');
+    /* 3행: 월 (노란 셀). 기간 전체 시트는 기간 라벨을 텍스트로 적는다 */
+    if (periodLabel) out.push('<row r="3" ht="18" customHeight="1">' + cellStr(ss, 'B3', S.month, periodLabel) + '</row>');
+    else out.push('<row r="3" ht="18" customHeight="1">' + cellNum('B3', S.month, dateSerial(y, mo, 1)) + '</row>');
     /* 5행: 안내문구 */
     out.push('<row r="5" ht="18" customHeight="1">' + cellStr(ss, 'B5', S.notice, '연장근로는 팀장/부서장과 협의하여 먼저 승인을 받으시고 승인 메일을 첨부해 주십시오.') + '</row>');
     /* 6행: 헤더 */
@@ -1130,9 +1132,19 @@ var OT = (function () {
     else periodLabel = months[0].label + ' – ' + months[months.length - 1].label;
 
     var sheetDefs = [{ name: 'Summary', xml: summarySheet(ss, months, employee, periodLabel, company) }];
-    for (var s2 = 0; s2 < keys.length; s2++) {
-      sheetDefs.push({ name: months[s2].name, xml: monthSheet(ss, keys[s2], groups[keys[s2]], employee) });
+    if (keys.length > 1) {
+      /* 2개월 이상이면 기간 전체(All) 시트를 요약 다음에 두고 첫 화면으로 연다. 월별 시트는 그 뒤에 그대로 유지 */
+      sheetDefs.push({ name: 'All', xml: monthSheet(ss, keys[0], recs, employee, true, periodLabel) });
+      for (var s2 = 0; s2 < keys.length; s2++) {
+        sheetDefs.push({ name: months[s2].name, xml: monthSheet(ss, keys[s2], groups[keys[s2]], employee, false) });
+      }
+    } else {
+      for (var s3 = 0; s3 < keys.length; s3++) {
+        sheetDefs.push({ name: months[s3].name, xml: monthSheet(ss, keys[s3], groups[keys[s3]], employee, true) });
+      }
     }
+    var activeSheetName = keys.length > 1 ? 'All' : months[0].name;
+    var activeTabIndex = 1;   /* Summary(0) 다음 시트(All 또는 월별 시트)를 활성 탭으로 */
 
     /* workbook.xml */
     var wbSheets = '';
@@ -1141,7 +1153,7 @@ var OT = (function () {
     }
     var workbook = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
       + '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-      + '<bookViews><workbookView xWindow="0" yWindow="0" windowWidth="22000" windowHeight="12000" activeTab="1"/></bookViews>'
+      + '<bookViews><workbookView xWindow="0" yWindow="0" windowWidth="22000" windowHeight="12000" activeTab="' + activeTabIndex + '"/></bookViews>'
       + '<sheets>' + wbSheets + '</sheets>'
       + '<calcPr calcId="191029" fullCalcOnLoad="1"/>'
       + '</workbook>';
@@ -1212,7 +1224,12 @@ var OT = (function () {
     var stamp = (keys.length === 1) ? ymStart : (ymStart + '-' + ymEnd);
     var filename = stamp + '_' + (companySafe ? companySafe + '_' : '') + '추가근로수당_' + owner + '.xlsx';
 
-    return { filename: filename, bytes: bytes, sheetNames: sheetDefs.map(function (s3) { return s3.name; }), months: months };
+    var dayMap = {}, dayCount = 0;
+    for (var d0 = 0; d0 < recs.length; d0++) {
+      if (!dayMap[recs[d0].date]) { dayMap[recs[d0].date] = 1; dayCount++; }
+    }
+
+    return { filename: filename, bytes: bytes, sheetNames: sheetDefs.map(function (s4) { return s4.name; }), months: months, recordCount: recs.length, dayCount: dayCount, activeSheet: activeSheetName };
   }
 
   return {
@@ -1939,7 +1956,7 @@ var OT = (function () {
       showToast('다운로드가 막혔어요. Safari에서 다시 시도해 주세요.');
       return;
     }
-    showToast('엑셀 파일 저장 · ' + built.filename, null, null, 4000);
+    showToast('엑셀 저장 · ' + built.recordCount + '건 (' + built.dayCount + '일) · ' + built.filename, null, null, 4000);
   }
 
   function exportJSON() {
@@ -2021,16 +2038,18 @@ var OT = (function () {
 
   /* ---------- 이벤트 ---------- */
   function bind() {
-    $('startDate').addEventListener('change', function () {
-      state.period.start = this.value;
+    function applyPeriodDate(which, value) {
+      /* 빈 값이거나 정상 YYYY-MM-DD 일 때만 반영 (입력 중간값 무시) */
+      if (value !== '' && !C.toDate(value)) return;
+      if (which === 'start') state.period.start = value;
+      else state.period.end = value;
       highlightChip(null);
       render();
-    });
-    $('endDate').addEventListener('change', function () {
-      state.period.end = this.value;
-      highlightChip(null);
-      render();
-    });
+    }
+    $('startDate').addEventListener('change', function () { applyPeriodDate('start', this.value); });
+    $('startDate').addEventListener('input', function () { applyPeriodDate('start', this.value); });
+    $('endDate').addEventListener('change', function () { applyPeriodDate('end', this.value); });
+    $('endDate').addEventListener('input', function () { applyPeriodDate('end', this.value); });
 
     $('rangeChips').addEventListener('click', function (ev) {
       var t = ev.target;

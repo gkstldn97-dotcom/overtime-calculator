@@ -1,4 +1,4 @@
-const CACHE = 'ot-calc-v1';
+const CACHE = 'ot-calc-v2';
 const ASSETS = ['./', './index.html', './manifest.webmanifest',
   './apple-touch-icon.png', './icon-192.png', './icon-512.png'];
 
